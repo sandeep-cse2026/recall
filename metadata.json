@@ -1,0 +1,6 @@
+{
+  "name": "Notes",
+  "description": "A minimal, aesthetically premium Markdown note-taking web application with AI Copilot, RAG knowledge base Q&A, AI Code Assistant, Mermaid architecture diagram generation, interactive Study Mode with flashcards & quiz, smart metadata auto-tagging, live preview, Firebase sync, and keyboard shortcuts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

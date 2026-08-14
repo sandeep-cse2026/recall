@@ -1,0 +1,24 @@
+services:
+  notes-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: notes-markdown-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - AI_BASE_URL=${AI_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      - AI_API_KEY=${AI_API_KEY}
+      - NVIDIA_API_KEY=${NVIDIA_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - AI_MODEL_CHAT=${AI_MODEL_CHAT}
+      - AI_MODEL_FAST=${AI_MODEL_FAST}
+      - AI_MODEL_CODE=${AI_MODEL_CODE}
+      - AI_MODEL_EMBEDDING=${AI_MODEL_EMBEDDING}
+    env_file:
+      - path: .env
+        required: false
