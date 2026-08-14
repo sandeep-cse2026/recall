@@ -68,6 +68,75 @@ export interface AIModelsResponse {
 }
 
 /**
+ * Parse an SSE streaming response into accumulated text plus final metadata frame.
+ * Falls back to a plain JSON response if the server returns one (non-streaming).
+ */
+async function readSSEStream(res: Response, onDelta?: (delta: string) => void) {
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: `HTTP ${res.status}: Request failed` }));
+    throw new Error(err.error || `HTTP ${res.status}: Request failed`);
+  }
+
+  // Non-streaming fallback (e.g. stream flag not supported by a proxy)
+  if (!res.body) {
+    const data = await res.json().catch(() => ({}));
+    return {
+      text:
+        data.result ?? data.answer ?? data.summary ?? data.mermaid ?? data.error ?? '',
+      meta: data as Record<string, unknown>,
+    };
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let full = '';
+  let meta: Record<string, unknown> = {};
+  let streamEnded = false;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || streamEnded) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const raw = trimmed.slice(5).trim();
+        if (raw === '[DONE]') {
+          streamEnded = true;
+          break;
+        }
+        try {
+          const frame = JSON.parse(raw);
+          if (typeof frame.delta === 'string' && frame.delta.length > 0) {
+            full += frame.delta;
+            onDelta?.(frame.delta);
+          }
+          if (frame.done) {
+            meta = { ...meta, ...frame };
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      }
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore
+    }
+  }
+
+  return { text: full, meta };
+}
+
+/**
  * Retrieve current AI settings from localStorage cache
  */
 function getActiveAISettings(): AISettings {
@@ -318,5 +387,126 @@ export const aiClient = {
       throw new Error(err.error || 'Failed to perform semantic search');
     }
     return (await res.json()) as AISemanticSearchResult;
+  },
+
+  /**
+   * Stream a text transformation (Rewrite, Grammar, Tone, etc.)
+   * Invokes onDelta with each incoming chunk and resolves with the full result.
+   */
+  async streamTransform(
+    options: AITransformOptions,
+    onDelta?: (delta: string) => void,
+    signal?: AbortSignal
+  ): Promise<{ result: string; modelUsed?: string; action?: string }> {
+    const res = await fetch('/api/ai/transform', {
+      method: 'POST',
+      headers: getAIHeaders(),
+      body: JSON.stringify({ ...options, stream: true }),
+      signal,
+    });
+    const { text, meta } = await readSSEStream(res, onDelta);
+    return {
+      result: text,
+      modelUsed: (meta.modelUsed as string) || undefined,
+      action: (meta.action as string) || options.action,
+    };
+  },
+
+  /**
+   * Stream note summarization / action item extraction
+   */
+  async streamSummarize(
+    options: AISummarizeOptions,
+    onDelta?: (delta: string) => void,
+    signal?: AbortSignal
+  ): Promise<{ summary: string; modelUsed?: string }> {
+    const res = await fetch('/api/ai/summarize', {
+      method: 'POST',
+      headers: getAIHeaders(),
+      body: JSON.stringify({ ...options, stream: true }),
+      signal,
+    });
+    const { text, meta } = await readSSEStream(res, onDelta);
+    return {
+      summary: text,
+      modelUsed: (meta.modelUsed as string) || undefined,
+    };
+  },
+
+  /**
+   * Stream a question about a single note or the whole knowledge base (RAG)
+   */
+  async streamAsk(
+    query: string,
+    activeNote?: { id: string; title: string; content: string } | null,
+    allNotes?: Array<{ id: string; title: string; content: string }>,
+    isKnowledgeBase: boolean = false,
+    onDelta?: (delta: string) => void,
+    signal?: AbortSignal
+  ): Promise<{
+    answer: string;
+    citations?: Array<{ id: string; title: string }>;
+    modelUsed?: string;
+  }> {
+    const res = await fetch('/api/ai/ask', {
+      method: 'POST',
+      headers: getAIHeaders(),
+      body: JSON.stringify({ query, activeNote, allNotes, isKnowledgeBase, stream: true }),
+      signal,
+    });
+    const { text, meta } = await readSSEStream(res, onDelta);
+    return {
+      answer: text,
+      citations: (meta.citations as Array<{ id: string; title: string }>) || undefined,
+      modelUsed: (meta.modelUsed as string) || undefined,
+    };
+  },
+
+  /**
+   * Stream code assistant output (Explain, Debug, Refactor, etc.)
+   */
+  async streamCodeAssist(
+    code: string,
+    language: string,
+    action: 'explain' | 'debug' | 'refactor' | 'document' | 'tests' | 'convert',
+    targetLanguage?: string,
+    onDelta?: (delta: string) => void,
+    signal?: AbortSignal
+  ): Promise<{ result: string; modelUsed?: string }> {
+    const res = await fetch('/api/ai/code', {
+      method: 'POST',
+      headers: getAIHeaders(),
+      body: JSON.stringify({ code, language, action, targetLanguage, stream: true }),
+      signal,
+    });
+    const { text, meta } = await readSSEStream(res, onDelta);
+    return {
+      result: text,
+      modelUsed: (meta.modelUsed as string) || undefined,
+    };
+  },
+
+  /**
+   * Stream a Mermaid diagram. The finalized cleaned syntax is delivered in the
+   * closing metadata frame; text accumulates live for a raw preview meanwhile.
+   */
+  async streamGenerateDiagram(
+    prompt?: string,
+    noteContent?: string,
+    diagramType: string = 'flowchart',
+    onDelta?: (delta: string) => void,
+    signal?: AbortSignal
+  ): Promise<{ mermaid: string; modelUsed?: string }> {
+    const res = await fetch('/api/ai/diagram', {
+      method: 'POST',
+      headers: getAIHeaders(),
+      body: JSON.stringify({ prompt, noteContent, diagramType, stream: true }),
+      signal,
+    });
+    const { text, meta } = await readSSEStream(res, onDelta);
+    return {
+      mermaid: (meta.mermaid as string) || text,
+      modelUsed: (meta.modelUsed as string) || undefined,
+    };
   },
 };

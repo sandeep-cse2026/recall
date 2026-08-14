@@ -38,8 +38,11 @@ export const AICodeModal: React.FC<AICodeModalProps> = ({
     setActiveTab(action);
     setLoading(true);
     setError(null);
+    setResult('');
     try {
-      const res = await aiClient.codeAssist(code, language, action);
+      const res = await aiClient.streamCodeAssist(code, language, action, undefined, (delta) =>
+        setResult((prev) => prev + delta)
+      );
       setResult(res.result);
     } catch (err: any) {
       console.error('Code action error:', err);
@@ -115,7 +118,7 @@ export const AICodeModal: React.FC<AICodeModalProps> = ({
 
         {/* Content Area */}
         <div className="p-5 overflow-y-auto flex-1 text-sm space-y-4">
-          {loading ? (
+          {loading && !result ? (
             <div className="py-12 flex flex-col items-center justify-center space-y-3 text-center">
               <Loader2 className="w-6 h-6 text-emerald-500 animate-spin" />
               <p className="text-xs text-[#78716c] dark:text-[#a8a29e]">

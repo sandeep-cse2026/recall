@@ -172,6 +172,7 @@ function resolveAIConfig(req: express.Request, task: "chat" | "fast" | "code" | 
 
 /**
  * Universal OpenAI-Compatible Chat Completion Caller
+ * Supports both buffered (JSON) and streaming (SSE) responses.
  */
 async function callOpenAIChat({
   baseUrl,
@@ -181,6 +182,8 @@ async function callOpenAIChat({
   temperature = 0.7,
   maxTokens = 4096,
   jsonMode = false,
+  stream = false,
+  onChunk,
 }: {
   baseUrl: string;
   apiKey: string;
@@ -189,6 +192,8 @@ async function callOpenAIChat({
   temperature?: number;
   maxTokens?: number;
   jsonMode?: boolean;
+  stream?: boolean;
+  onChunk?: (delta: string) => void;
 }): Promise<string> {
   const url = `${baseUrl}/chat/completions`;
 
@@ -205,6 +210,7 @@ async function callOpenAIChat({
     messages,
     temperature,
     max_tokens: maxTokens,
+    stream,
   };
 
   if (jsonMode) {
@@ -218,7 +224,7 @@ async function callOpenAIChat({
   });
 
   // If json_object mode is rejected by the model/provider, retry without response_format
-  if (!response.ok && jsonMode) {
+  if (!response.ok && jsonMode && !stream) {
     const errText = await response.text();
     if (errText.includes("response_format") || errText.includes("json_object") || response.status === 400) {
       delete payload.response_format;
@@ -244,12 +250,72 @@ async function callOpenAIChat({
     throw new Error(`AI Provider (${baseUrl}) responded with ${response.status}: ${errorMessage}`);
   }
 
+  // Streaming path: consume the SSE stream and accumulate deltas
+  if (stream && response.body) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let full = "";
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const data = trimmed.slice(5).trim();
+        if (!data || data === "[DONE]") continue;
+        try {
+          const chunk = JSON.parse(data);
+          const delta = chunk?.choices?.[0]?.delta?.content ?? "";
+          if (delta) {
+            full += delta;
+            onChunk?.(delta);
+          }
+        } catch {
+          // ignore malformed keep-alive frames
+        }
+      }
+    }
+
+    if (!full) {
+      throw new Error("Stream ended without receiving any content from AI provider.");
+    }
+    return full;
+  }
+
   const data = (await response.json()) as any;
   const content = data?.choices?.[0]?.message?.content;
   if (content === undefined || content === null) {
     throw new Error("No response content received from AI provider.");
   }
   return content;
+}
+
+/**
+ * Mark an Express response as Server-Sent Events and flush headers
+ */
+function startSSE(res: express.Response) {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (typeof res.flushHeaders === "function") {
+    res.flushHeaders();
+  }
+}
+
+/**
+ * Write a single SSE frame. Accepts either a raw string (e.g. "[DONE]") or a JSON-serializable object.
+ */
+function sseSend(res: express.Response, data: string | Record<string, unknown>) {
+  const body = typeof data === "string" ? data : JSON.stringify(data);
+  res.write(`data: ${body}\n\n`);
 }
 
 /**
@@ -401,7 +467,9 @@ app.post("/api/ai/transform", async (req, res) => {
     }
 
     const isFastAction = action === "fix_grammar" || action === "make_concise";
+    const useStream = req.body?.stream === true;
     const { baseUrl, apiKey, model } = resolveAIConfig(req, isFastAction ? "fast" : "chat");
+    if (useStream) startSSE(res);
 
     const systemPrompt =
       "You are an expert writing assistant in a Markdown notes editor. Output ONLY the transformed result in clean Markdown without conversational preamble, meta remarks, or markdown code fences enclosing the whole answer.";
@@ -448,7 +516,15 @@ app.post("/api/ai/transform", async (req, res) => {
         { role: "user", content: prompt },
       ],
       temperature: 0.7,
+      stream: useStream,
+      onChunk: useStream ? (delta) => sseSend(res, { delta }) : undefined,
     });
+
+    if (useStream) {
+      sseSend(res, { done: true, action, original: text || context || "", modelUsed: model });
+      sseSend(res, "[DONE]");
+      return res.end();
+    }
 
     res.json({
       result: result.trim(),
@@ -458,6 +534,7 @@ app.post("/api/ai/transform", async (req, res) => {
     });
   } catch (error: any) {
     console.error("AI Transform error:", error);
+    if (res.headersSent) return res.end();
     res.status(500).json({ error: error.message || "Failed to perform AI transform" });
   }
 });
@@ -473,6 +550,8 @@ app.post("/api/ai/summarize", async (req, res) => {
     }
 
     const { baseUrl, apiKey, model } = resolveAIConfig(req, "chat");
+    const useStream = req.body?.stream === true;
+    if (useStream) startSSE(res);
 
     let prompt = "";
     if (mode === "bullets") {
@@ -497,11 +576,20 @@ Note:\n${noteContent}`;
         { role: "user", content: prompt },
       ],
       temperature: 0.4,
+      stream: useStream,
+      onChunk: useStream ? (delta) => sseSend(res, { delta }) : undefined,
     });
+
+    if (useStream) {
+      sseSend(res, { done: true, mode, modelUsed: model });
+      sseSend(res, "[DONE]");
+      return res.end();
+    }
 
     res.json({ summary: summary.trim(), modelUsed: model });
   } catch (error: any) {
     console.error("AI Summarize error:", error);
+    if (res.headersSent) return res.end();
     res.status(500).json({ error: error.message || "Failed to summarize note" });
   }
 });
@@ -570,6 +658,8 @@ app.post("/api/ai/ask", async (req, res) => {
     }
 
     const { baseUrl, apiKey, model } = resolveAIConfig(req, "chat");
+    const useStream = req.body?.stream === true;
+    if (useStream) startSSE(res);
 
     if (isKnowledgeBase && allNotes.length > 0) {
       // Format notes into knowledge base chunks
@@ -602,7 +692,19 @@ Instructions:
           { role: "user", content: prompt },
         ],
         temperature: 0.4,
+        stream: useStream,
+        onChunk: useStream ? (delta) => sseSend(res, { delta }) : undefined,
       });
+
+      if (useStream) {
+        sseSend(res, {
+          done: true,
+          citations: allNotes.slice(0, 4).map((n: any) => ({ id: n.id, title: n.title })),
+          modelUsed: model,
+        });
+        sseSend(res, "[DONE]");
+        return res.end();
+      }
 
       return res.json({
         answer: answer.trim(),
@@ -623,12 +725,21 @@ Instructions:
           { role: "user", content: prompt },
         ],
         temperature: 0.4,
+        stream: useStream,
+        onChunk: useStream ? (delta) => sseSend(res, { delta }) : undefined,
       });
+
+      if (useStream) {
+        sseSend(res, { done: true, modelUsed: model });
+        sseSend(res, "[DONE]");
+        return res.end();
+      }
 
       return res.json({ answer: answer.trim(), modelUsed: model });
     }
   } catch (error: any) {
     console.error("AI Ask error:", error);
+    if (res.headersSent) return res.end();
     res.status(500).json({ error: error.message || "Failed to answer question" });
   }
 });
@@ -644,6 +755,8 @@ app.post("/api/ai/code", async (req, res) => {
     }
 
     const { baseUrl, apiKey, model } = resolveAIConfig(req, "code");
+    const useStream = req.body?.stream === true;
+    if (useStream) startSSE(res);
 
     let prompt = "";
     switch (action) {
@@ -678,11 +791,20 @@ app.post("/api/ai/code", async (req, res) => {
         { role: "user", content: prompt },
       ],
       temperature: 0.3,
+      stream: useStream,
+      onChunk: useStream ? (delta) => sseSend(res, { delta }) : undefined,
     });
+
+    if (useStream) {
+      sseSend(res, { done: true, action, modelUsed: model });
+      sseSend(res, "[DONE]");
+      return res.end();
+    }
 
     res.json({ result: result.trim(), modelUsed: model });
   } catch (error: any) {
     console.error("AI Code error:", error);
+    if (res.headersSent) return res.end();
     res.status(500).json({ error: error.message || "Failed to process code" });
   }
 });
@@ -693,7 +815,9 @@ app.post("/api/ai/code", async (req, res) => {
 app.post("/api/ai/diagram", async (req, res) => {
   try {
     const { prompt: userPrompt, noteContent, diagramType = "flowchart" } = req.body;
+    const useStream = req.body?.stream === true;
     const { baseUrl, apiKey, model } = resolveAIConfig(req, "chat");
+    if (useStream) startSSE(res);
 
     const prompt = `Create a clean, valid Mermaid.js diagram based on this request and note context:
 User Request: ${userPrompt || "Generate a comprehensive diagram for this note"}
@@ -715,14 +839,23 @@ Rules:
         { role: "user", content: prompt },
       ],
       temperature: 0.2,
+      stream: useStream,
+      onChunk: useStream ? (delta) => sseSend(res, { delta }) : undefined,
     });
 
     let rawDiagram = rawResult.trim();
     rawDiagram = rawDiagram.replace(/^```(?:mermaid)?/i, "").replace(/```$/, "").trim();
 
+    if (useStream) {
+      sseSend(res, { done: true, mermaid: rawDiagram, modelUsed: model });
+      sseSend(res, "[DONE]");
+      return res.end();
+    }
+
     res.json({ mermaid: rawDiagram, modelUsed: model });
   } catch (error: any) {
     console.error("AI Diagram error:", error);
+    if (res.headersSent) return res.end();
     res.status(500).json({ error: error.message || "Failed to generate diagram" });
   }
 });

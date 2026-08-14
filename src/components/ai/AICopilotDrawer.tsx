@@ -67,6 +67,7 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
   const [diagramPrompt, setDiagramPrompt] = useState('');
   const [diagramType, setDiagramType] = useState('flowchart');
   const [diagramResult, setDiagramResult] = useState('');
+  const [diagramStreaming, setDiagramStreaming] = useState(false);
   const [loadingDiagram, setLoadingDiagram] = useState(false);
 
   if (!isOpen) return null;
@@ -82,7 +83,10 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
     setLoadingAsk(true);
 
     try {
-      const res = await aiClient.ask(
+      // Placeholder AI bubble that fills in as chunks stream in
+      setChatHistory((prev) => [...prev, { role: 'ai', text: '' }]);
+
+      const res = await aiClient.streamAsk(
         q,
         activeNote
           ? {
@@ -92,26 +96,48 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
             }
           : null,
         allNotes.map((n) => ({ id: n.id, title: n.title, content: n.content })),
-        isKnowledgeBase
+        isKnowledgeBase,
+        (delta) => {
+          setChatHistory((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1];
+            if (!last || last.role !== 'ai') {
+              next.push({ role: 'ai', text: delta });
+            } else {
+              next[next.length - 1] = { ...last, text: last.text + delta };
+            }
+            return next;
+          });
+        }
       );
 
-      setChatHistory((prev) => [
-        ...prev,
-        {
-          role: 'ai',
-          text: res.answer,
-          citations: res.citations,
-        },
-      ]);
+      setChatHistory((prev) => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        if (last && last.role === 'ai') {
+          next[next.length - 1] = { ...last, text: res.answer, citations: res.citations };
+        } else {
+          next.push({
+            role: 'ai',
+            text: res.answer,
+            citations: res.citations,
+          });
+        }
+        return next;
+      });
     } catch (err: any) {
       console.error('AI ask error:', err);
-      setChatHistory((prev) => [
-        ...prev,
-        {
-          role: 'ai',
-          text: `⚠️ Error: ${err.message || 'Could not complete request.'}`,
-        },
-      ]);
+      setChatHistory((prev) => {
+        const next = [...prev];
+        const last = next[next.length - 1];
+        const errorText = `⚠️ Error: ${err.message || 'Could not complete request.'}`;
+        if (last && last.role === 'ai') {
+          next[next.length - 1] = { ...last, text: last.text ? `${last.text}\n\n${errorText}` : errorText };
+        } else {
+          next.push({ role: 'ai', text: errorText });
+        }
+        return next;
+      });
     } finally {
       setLoadingAsk(false);
     }
@@ -121,12 +147,13 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
   const handleGenerateSummary = async (mode: 'standard' | 'bullets' | 'actions') => {
     if (!activeNote?.content.trim()) return;
     setSummaryMode(mode);
+    setSummaryResult('');
     setLoadingSummary(true);
     try {
-      const res = await aiClient.summarize({
-        noteContent: activeNote.content,
-        mode,
-      });
+      const res = await aiClient.streamSummarize(
+        { noteContent: activeNote.content, mode },
+        (delta) => setSummaryResult((prev) => prev + delta)
+      );
       setSummaryResult(res.summary);
     } catch (err: any) {
       console.error('Summary error:', err);
@@ -139,12 +166,15 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
   // Handle Diagram Generation
   const handleGenerateDiagram = async () => {
     if (!activeNote?.content.trim()) return;
+    setDiagramResult('');
     setLoadingDiagram(true);
+    setDiagramStreaming(true);
     try {
-      const res = await aiClient.generateDiagram(
+      const res = await aiClient.streamGenerateDiagram(
         diagramPrompt || `Diagram explaining ${activeNote.title}`,
         activeNote.content,
-        diagramType
+        diagramType,
+        (delta) => setDiagramResult((prev) => prev + delta)
       );
       setDiagramResult(res.mermaid);
     } catch (err: any) {
@@ -152,6 +182,7 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
       alert(err.message || 'Failed to generate diagram');
     } finally {
       setLoadingDiagram(false);
+      setDiagramStreaming(false);
     }
   };
 
@@ -424,7 +455,7 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
           </div>
 
           <div className="flex-1 min-h-[220px] p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-[#fafaf9] dark:bg-[#202023] overflow-y-auto">
-            {loadingSummary ? (
+            {loadingSummary && !summaryResult ? (
               <div className="py-16 flex flex-col items-center justify-center space-y-3">
                 <Loader2 className="w-6 h-6 text-emerald-500 animate-spin" />
                 <p className="text-xs text-zinc-500">Generating summary with Gemini...</p>
@@ -508,10 +539,20 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
 
           {/* Diagram Render Area */}
           <div className="flex-1 min-h-[220px]">
-            {loadingDiagram ? (
+            {loadingDiagram && !diagramResult ? (
               <div className="py-16 flex flex-col items-center justify-center space-y-3">
                 <Loader2 className="w-6 h-6 text-emerald-500 animate-spin" />
                 <p className="text-xs text-zinc-500">Generating Mermaid architecture diagram...</p>
+              </div>
+            ) : diagramStreaming ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                  <Loader2 className="w-3 h-3 text-emerald-500 animate-spin" />
+                  <span>Streaming diagram source...</span>
+                </div>
+                <pre className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 font-mono text-[11px] text-emerald-700 dark:text-emerald-400 whitespace-pre-wrap max-h-64 overflow-y-auto">
+                  {diagramResult || 'Waiting for first token...'}
+                </pre>
               </div>
             ) : diagramResult ? (
               <div className="space-y-3">
