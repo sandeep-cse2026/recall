@@ -21,6 +21,8 @@ import { aiClient } from '../../lib/aiClient';
 import { Note } from '../../types/note';
 import ReactMarkdown from 'react-markdown';
 import { AIMermaidRenderer } from './AIMermaidRenderer';
+import { Shimmer } from '../atoms/Shimmer';
+import LoadingState from '../beautiful-ui/LoadingState';
 
 interface AICopilotDrawerProps {
   isOpen: boolean;
@@ -337,42 +339,73 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
                 </div>
               </div>
             ) : (
-              chatHistory.map((msg, idx) => (
+              chatHistory.map((msg, idx) => {
+                const isStreamingMsg =
+                  loadingAsk && msg.role === 'ai' && idx === chatHistory.length - 1;
+                return (
                 <div
                   key={idx}
                   className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                  style={{ animation: 'fade-up 300ms cubic-bezier(0.23,1,0.32,1) both' }}
                 >
                   <div
                     className={`max-w-[88%] p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed ${
                       msg.role === 'user'
-                        ? 'bg-emerald-600 text-white rounded-br-xs'
-                        : 'bg-[#f5f5f4] dark:bg-[#202023] text-zinc-900 dark:text-zinc-100 rounded-bl-xs border border-[#e5e5e5] dark:border-[#27272a]'
+                        ? 'bg-field text-ink rounded-br-xs'
+                        : 'bg-surface text-ink rounded-bl-xs shadow-hairline'
                     }`}
                   >
                     {msg.role === 'ai' ? (
-                      <div className="markdown-body prose prose-xs dark:prose-invert max-w-none">
-                        <ReactMarkdown>{msg.text}</ReactMarkdown>
-                      </div>
+                      !msg.text ? (
+                        <span className="inline-flex items-center gap-1.5 text-ink-2">
+                          <span
+                            className="size-3 shrink-0 rounded-full border-[1.5px] border-line-strong border-t-ink-2"
+                            style={{ animation: 'spin 700ms linear infinite' }}
+                          />
+                          <Shimmer className="text-[12.5px] font-medium">Thinking</Shimmer>
+                        </span>
+                      ) : isStreamingMsg ? (
+                        <p className="whitespace-pre-wrap">
+                          {msg.text.split(' ').map((word, i) => (
+                            <span
+                              key={i}
+                              className="inline will-change-[filter,opacity]"
+                              style={{ animation: 'stream-in 420ms cubic-bezier(0.22,0.61,0.25,1) both' }}
+                            >
+                              {word}{' '}
+                            </span>
+                          ))}
+                          <span
+                            aria-hidden="true"
+                            className="ml-0.5 inline-block h-3 w-0.5 translate-y-0.5 rounded-full bg-ink"
+                            style={{ animation: 'fade-in 150ms ease-out both' }}
+                          />
+                        </p>
+                      ) : (
+                        <div className="markdown-body prose prose-xs dark:prose-invert max-w-none">
+                          <ReactMarkdown>{msg.text}</ReactMarkdown>
+                        </div>
+                      )
                     ) : (
                       <p>{msg.text}</p>
                     )}
 
-                    {/* Citations if any */}
+                    {/* Citations / sources row */}
                     {msg.citations && msg.citations.length > 0 && (
-                      <div className="mt-3 pt-2 border-t border-zinc-200 dark:border-zinc-700 space-y-1">
-                        <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider block">
-                          Citations:
+                      <div className="mt-3 pt-2 border-t border-line space-y-1.5">
+                        <span className="text-[10.5px] font-medium text-ink-2">
+                          {msg.citations.length} source{msg.citations.length > 1 ? 's' : ''}
                         </span>
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-col rounded-control bg-inset p-1 shadow-hairline">
                           {msg.citations.map((c) => (
                             <button
                               key={c.id}
                               type="button"
                               onClick={() => onSelectNote(c.id)}
-                              className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium hover:underline flex items-center gap-1"
+                              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-[12px] text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink text-left cursor-pointer"
                             >
-                              <FileText className="w-3 h-3" />
-                              <span>{c.title}</span>
+                              <FileText className="w-3.5 h-3.5 shrink-0 text-accent" />
+                              <span className="truncate">{c.title}</span>
                             </button>
                           ))}
                         </div>
@@ -380,40 +413,40 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
                     )}
                   </div>
                 </div>
-              ))
-            )}
-
-            {loadingAsk && (
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900 text-xs text-zinc-500 max-w-xs">
-                <Loader2 className="w-4 h-4 text-emerald-500 animate-spin" />
-                <span>Gemini is thinking...</span>
-              </div>
+                );
+              })
             )}
           </div>
 
           {/* Ask Input */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleAskSubmit();
-            }}
-            className="p-3 border-t border-[#e5e5e5] dark:border-[#27272a] bg-white dark:bg-[#18181b] flex items-center gap-2 shrink-0"
-          >
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={isKnowledgeBase ? 'Ask anything across your notes...' : 'Ask about this note...'}
-              className="flex-1 bg-zinc-100 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 px-3 py-2 rounded-xl text-xs outline-none focus:border-emerald-500 text-zinc-900 dark:text-zinc-100"
-            />
-            <button
-              type="submit"
-              disabled={!query.trim() || loadingAsk}
-              className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white transition-colors cursor-pointer shadow-2xs"
+          <div className="p-3 border-t border-line bg-surface shrink-0">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleAskSubmit();
+              }}
+              className="flex items-end gap-2 rounded-control border border-line bg-field p-2 shadow-hairline transition-[border-color,box-shadow] duration-150 focus-within:border-line-strong"
             >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={isKnowledgeBase ? 'Ask anything across your notes...' : 'Ask about this note...'}
+                className="flex-1 bg-transparent px-1.5 py-1 text-xs outline-none text-ink placeholder:text-ink-3"
+              />
+              <button
+                type="submit"
+                disabled={!query.trim() || loadingAsk}
+                className="flex size-7 shrink-0 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-200 enabled:active:scale-[0.96] disabled:opacity-40 cursor-pointer"
+                style={{
+                  background: query.trim() ? 'var(--ink)' : 'var(--line-strong)',
+                  color: query.trim() ? 'var(--surface)' : 'var(--ink-2)',
+                }}
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </form>
+          </div>
         </div>
       )}
 
@@ -456,9 +489,8 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
 
           <div className="flex-1 min-h-[220px] p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-[#fafaf9] dark:bg-[#202023] overflow-y-auto">
             {loadingSummary && !summaryResult ? (
-              <div className="py-16 flex flex-col items-center justify-center space-y-3">
-                <Loader2 className="w-6 h-6 text-emerald-500 animate-spin" />
-                <p className="text-xs text-zinc-500">Generating summary with Gemini...</p>
+              <div className="py-16 flex items-center justify-center">
+                <LoadingState label="Generating summary" variant="Dots" />
               </div>
             ) : summaryResult ? (
               <div className="markdown-body prose prose-xs dark:prose-invert max-w-none text-xs sm:text-sm">
@@ -540,16 +572,12 @@ export const AICopilotDrawer: React.FC<AICopilotDrawerProps> = ({
           {/* Diagram Render Area */}
           <div className="flex-1 min-h-[220px]">
             {loadingDiagram && !diagramResult ? (
-              <div className="py-16 flex flex-col items-center justify-center space-y-3">
-                <Loader2 className="w-6 h-6 text-emerald-500 animate-spin" />
-                <p className="text-xs text-zinc-500">Generating Mermaid architecture diagram...</p>
+              <div className="py-16 flex items-center justify-center">
+                <LoadingState label="Generating diagram" variant="Orbit" />
               </div>
             ) : diagramStreaming ? (
               <div className="space-y-2">
-                <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                  <Loader2 className="w-3 h-3 text-emerald-500 animate-spin" />
-                  <span>Streaming diagram source...</span>
-                </div>
+                <LoadingState label="Streaming diagram source" variant="Drive" />
                 <pre className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 font-mono text-[11px] text-emerald-700 dark:text-emerald-400 whitespace-pre-wrap max-h-64 overflow-y-auto">
                   {diagramResult || 'Waiting for first token...'}
                 </pre>

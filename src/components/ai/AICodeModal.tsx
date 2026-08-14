@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, Copy, Check, Terminal, Bug, Wrench, FileText, CheckSquare, Loader2 } from 'lucide-react';
+import { X, Sparkles, Copy, Check, Terminal, Bug, Wrench, FileText, CheckSquare } from 'lucide-react';
 import { aiClient } from '../../lib/aiClient';
 import ReactMarkdown from 'react-markdown';
+import LoadingState from '../beautiful-ui/LoadingState';
 
 interface AICodeModalProps {
   isOpen: boolean;
@@ -119,11 +120,8 @@ export const AICodeModal: React.FC<AICodeModalProps> = ({
         {/* Content Area */}
         <div className="p-5 overflow-y-auto flex-1 text-sm space-y-4">
           {loading && !result ? (
-            <div className="py-12 flex flex-col items-center justify-center space-y-3 text-center">
-              <Loader2 className="w-6 h-6 text-emerald-500 animate-spin" />
-              <p className="text-xs text-[#78716c] dark:text-[#a8a29e]">
-                Analyzing code with Gemini...
-              </p>
+            <div className="py-12 flex items-center justify-center">
+              <LoadingState label="Analyzing code" variant="Dots" />
             </div>
           ) : error ? (
             <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400 text-xs border border-red-200 dark:border-red-900/50">

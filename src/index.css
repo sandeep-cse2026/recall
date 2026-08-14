@@ -2,6 +2,131 @@
 
 @variant dark (&:where(.dark, .dark *));
 
+/* ─────────────────────────────────────────────────────────
+ * Design tokens for the "beautiful-ui" component set
+ * (src/components/beautiful-ui/*). These are semantic
+ * light/dark CSS variables mapped onto the app's existing
+ * stone/zinc/emerald palette, registered with Tailwind v4's
+ * @theme so utilities like bg-ink, text-accent, shadow-card
+ * resolve, while staying referenceable as var(--ink) etc.
+ * ───────────────────────────────────────────────────────── */
+@theme {
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-field: var(--field);
+  --color-inset: var(--inset);
+  --color-hover: var(--hover);
+  --color-hover-2: var(--hover-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-tint: var(--accent-tint);
+  --color-green: var(--green);
+  --color-green-tint: var(--green-tint);
+  --color-red: var(--red);
+  --color-red-tint: var(--red-tint);
+  --color-orange: var(--orange);
+
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-chip: 8px;
+
+  --shadow-hairline: var(--shadow-hairline-rt);
+  --shadow-card: var(--shadow-card-rt);
+  --shadow-overlay: var(--shadow-overlay-rt);
+  --shadow-btn: var(--shadow-btn-rt);
+  --shadow-raised: var(--shadow-raised-rt);
+}
+
+:root {
+  --ink: #1c1917;
+  --ink-2: #57534e;
+  --ink-3: #78716c;
+  --canvas: #fafaf9;
+  --surface: #ffffff;
+  --field: #f5f5f4;
+  --inset: #f5f5f4;
+  --hover: #f0efee;
+  --hover-2: #e7e5e4;
+  --line: #e7e5e4;
+  --line-strong: #d6d3d1;
+  --accent: #059669;
+  --accent-ink: #047857;
+  --accent-tint: #d1fae5;
+  --green: #16a34a;
+  --green-tint: #dcfce7;
+  --red: #dc2626;
+  --red-tint: #fee2e2;
+  --orange: #ea580c;
+
+  --shadow-hairline-rt: 0 0 0 1px rgba(28, 25, 23, 0.08);
+  --shadow-card-rt: 0 1px 2px rgba(28, 25, 23, 0.04), 0 8px 24px -8px rgba(28, 25, 23, 0.12);
+  --shadow-overlay-rt: 0 4px 12px rgba(28, 25, 23, 0.08), 0 16px 40px -12px rgba(28, 25, 23, 0.18);
+  --shadow-btn-rt: 0 1px 2px rgba(28, 25, 23, 0.06);
+  --shadow-raised-rt: 0 1px 2px rgba(28, 25, 23, 0.04), 0 4px 16px -4px rgba(28, 25, 23, 0.1);
+}
+
+.dark {
+  --ink: #fafaf9;
+  --ink-2: #a8a29e;
+  --ink-3: #78716c;
+  --canvas: #121214;
+  --surface: #18181b;
+  --field: #202023;
+  --inset: #1f1f23;
+  --hover: #27272a;
+  --hover-2: #3f3f46;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --accent: #10b981;
+  --accent-ink: #6ee7b7;
+  --accent-tint: rgba(16, 185, 129, 0.16);
+  --green: #4ade80;
+  --green-tint: rgba(74, 222, 128, 0.14);
+  --red: #f87171;
+  --red-tint: rgba(248, 113, 113, 0.14);
+  --orange: #fb923c;
+
+  --shadow-hairline-rt: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-card-rt: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -8px rgba(0, 0, 0, 0.5);
+  --shadow-overlay-rt: 0 4px 12px rgba(0, 0, 0, 0.4), 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+  --shadow-btn-rt: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-raised-rt: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px -4px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes pop-in {
+  0% { opacity: 0; transform: scale(0.92); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes fade-up {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes stream-in {
+  0% { opacity: 0; filter: blur(2px); }
+  100% { opacity: 1; filter: blur(0); }
+}
+@keyframes shimmer-text {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@keyframes pixel-on {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 1; }
+}
+
 @layer base {
   :root {
     --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
