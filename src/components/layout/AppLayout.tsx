@@ -12,6 +12,7 @@ import { ToastContainer } from '../ui/Toast';
 import { AICopilotDrawer } from '../ai/AICopilotDrawer';
 import { AIStudyModal } from '../ai/AIStudyModal';
 import { AISmartMetadataModal } from '../ai/AISmartMetadataModal';
+import { ShareModal } from '../share/ShareModal';
 import { useNotes } from '../../hooks/useNotes';
 import { useFirebaseAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
@@ -50,6 +51,7 @@ export const AppLayout: React.FC = () => {
     renameNote,
     duplicateNote,
     togglePin,
+    toggleShare,
     moveToTrash,
     restoreFromTrash,
     deletePermanently,
@@ -111,6 +113,7 @@ export const AppLayout: React.FC = () => {
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isStudyModalOpen, setIsStudyModalOpen] = useState(false);
   const [isMetadataModalOpen, setIsMetadataModalOpen] = useState(false);
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
 
   const activeNoteIdRef = useRef(activeNoteId);
   useEffect(() => {
@@ -287,6 +290,8 @@ export const AppLayout: React.FC = () => {
         onPin={() => activeNoteId && togglePin(activeNoteId)}
         onDuplicate={() => activeNoteId && duplicateNote(activeNoteId)}
         onDelete={() => activeNoteId && moveToTrash(activeNoteId)}
+        onShare={() => setIsShareModalOpen(true)}
+        isShared={Boolean(activeNote?.shared)}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
@@ -530,6 +535,15 @@ export const AppLayout: React.FC = () => {
 
       {/* Firebase Auth Modal (Responsive) */}
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
+
+      {/* Share Note Modal */}
+      <ShareModal
+        isOpen={isShareModalOpen}
+        onClose={() => setIsShareModalOpen(false)}
+        note={activeNote}
+        userId={user?.uid || null}
+        onToggleShare={toggleShare}
+      />
 
       {/* AI Copilot Drawer */}
       <AICopilotDrawer

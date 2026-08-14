@@ -24,8 +24,19 @@ import {
   serverTimestamp,
   Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
 import { Note } from '../types/note';
+
+// firebase config
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_MEASUREMENT_ID,
+  firestoreDatabaseId: import.meta.env.VITE_FIRESTORE_DATABASE_ID,
+};
 
 // Initialize Firebase App
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
@@ -36,6 +47,8 @@ export const auth = getAuth(app);
 export const db: Firestore = firebaseConfig.firestoreDatabaseId
   ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
   : getFirestore(app);
+
+// export const db: Firestore = getFirestore(app, "default")
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -151,6 +164,7 @@ export function subscribeToUserNotes(
           tags: Array.isArray(data.tags) ? data.tags : [],
           createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
           updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
+          shared: Boolean(data.shared),
         });
       });
       onNotes(notesList);
@@ -180,6 +194,7 @@ export async function saveNoteToFirestore(userId: string, note: Note): Promise<v
       tags: note.tags || [],
       createdAt: note.createdAt || Date.now(),
       updatedAt: note.updatedAt || Date.now(),
+      shared: Boolean(note.shared),
     },
     { merge: true }
   );
@@ -204,6 +219,7 @@ export async function saveNotesToFirestoreBulk(userId: string, notes: Note[]): P
         tags: note.tags || [],
         createdAt: note.createdAt || Date.now(),
         updatedAt: note.updatedAt || Date.now(),
+        shared: Boolean(note.shared),
       },
       { merge: true }
     );
@@ -217,4 +233,34 @@ export async function saveNotesToFirestoreBulk(userId: string, notes: Note[]): P
 export async function deleteNoteFromFirestore(userId: string, noteId: string): Promise<void> {
   const noteRef = doc(db, 'users', userId, 'notes', noteId);
   await deleteDoc(noteRef);
+}
+
+/**
+ * Fetch a single note for the public read-only share page.
+ * Relies on Firestore security rules to reject the read unless the
+ * note document has `shared: true` — returns null for missing,
+ * unshared, or permission-denied cases rather than throwing.
+ */
+export async function getSharedNote(userId: string, noteId: string): Promise<Note | null> {
+  try {
+    const noteRef = doc(db, 'users', userId, 'notes', noteId);
+    const snap = await getDoc(noteRef);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    if (!data.shared || data.deleted) return null;
+    return {
+      id: snap.id,
+      title: data.title || 'Untitled Note',
+      content: data.content || '',
+      pinned: Boolean(data.pinned),
+      deleted: Boolean(data.deleted),
+      tags: Array.isArray(data.tags) ? data.tags : [],
+      createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+      updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
+      shared: true,
+    };
+  } catch (err) {
+    console.warn('Could not load shared note:', err);
+    return null;
+  }
 }

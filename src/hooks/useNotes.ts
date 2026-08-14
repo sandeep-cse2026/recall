@@ -288,6 +288,32 @@ export function useNotes(user: User | null, onToast?: (msg: ToastMessage) => voi
   );
 
   /**
+   * Toggle public read-only share link
+   */
+  const toggleShare = useCallback(
+    async (id: string) => {
+      const note = notes.find((n) => n.id === id);
+      if (!note) return;
+
+      const updated = { ...note, shared: !note.shared, updatedAt: Date.now() };
+      await persistNote(updated);
+
+      setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
+
+      if (onToast) {
+        onToast({
+          id: Date.now().toString(),
+          message: updated.shared ? 'Public link enabled' : 'Public link disabled',
+          type: 'info',
+        });
+      }
+
+      return updated;
+    },
+    [notes, persistNote, onToast]
+  );
+
+  /**
    * Soft delete (Move to Trash)
    */
   const moveToTrash = useCallback(
@@ -505,6 +531,7 @@ export function useNotes(user: User | null, onToast?: (msg: ToastMessage) => voi
     renameNote,
     duplicateNote,
     togglePin,
+    toggleShare,
     moveToTrash,
     restoreFromTrash,
     deletePermanently,

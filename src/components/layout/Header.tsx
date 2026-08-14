@@ -18,6 +18,7 @@ import {
   HelpCircle,
   FileCode,
   Sparkles,
+  Share2,
 } from 'lucide-react';
 import { exportNoteAsMarkdown, exportNoteAsHTML } from '../../lib/exportImport';
 import { UserMenu } from '../auth/UserMenu';
@@ -35,6 +36,8 @@ interface HeaderProps {
   onPin: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  onShare: () => void;
+  isShared: boolean;
   onOpenCommandPalette: () => void;
   onOpenSettings: () => void;
   onOpenShortcuts: () => void;
@@ -58,6 +61,8 @@ export const Header: React.FC<HeaderProps> = ({
   onPin,
   onDuplicate,
   onDelete,
+  onShare,
+  isShared,
   onOpenCommandPalette,
   onOpenSettings,
   onOpenShortcuts,
@@ -232,6 +237,18 @@ export const Header: React.FC<HeaderProps> = ({
               <Copy className="w-4 h-4" />
             </button>
 
+            <button
+              onClick={onShare}
+              className={`hidden lg:flex p-2 rounded-lg transition-colors ${
+                isShared
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  : 'text-[#78716c] hover:text-[#1c1917] dark:hover:text-[#fafaf9] hover:bg-[#f5f5f4] dark:hover:bg-[#262626]'
+              }`}
+              title={isShared ? 'Note is shared (manage link)' : 'Share Note'}
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+
             {/* Export Dropdown (Desktop/Tablet) */}
             <div className="relative hidden md:block" ref={exportMenuRef}>
               <button
@@ -375,6 +392,17 @@ export const Header: React.FC<HeaderProps> = ({
                   >
                     <Copy className="w-4 h-4 text-blue-500" />
                     <span>Duplicate Note</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      onShare();
+                      setShowMobileMoreMenu(false);
+                    }}
+                    className="w-full text-left px-3.5 py-2.5 hover:bg-[#f5f5f4] dark:hover:bg-[#262626] flex items-center space-x-2.5"
+                  >
+                    <Share2 className={`w-4 h-4 ${isShared ? 'text-emerald-500' : ''}`} />
+                    <span>{isShared ? 'Manage Share Link' : 'Share Note'}</span>
                   </button>
 
                   <button

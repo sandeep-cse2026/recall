@@ -11,6 +11,7 @@ export interface Note {
   pinned: boolean;
   deleted: boolean;
   tags: string[];
+  shared?: boolean;
 }
 
 export interface AISettings {
